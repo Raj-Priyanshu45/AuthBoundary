@@ -1,8 +1,8 @@
 package io.auth.bola.models;
 
-import io.auth.bola.enums.HttpMethod;
 import lombok.Getter;
 import lombok.Setter;
+import org.springframework.http.HttpMethod;
 
 import java.util.List;
 import java.util.Map;
