@@ -15,7 +15,7 @@ public class ApiOperations {
     //Stores the path of the request
     private String path;
     //Method: Get , Post , Put
-    private HttpMethod method;
+    private String method;
     //provides the result
     private String summary;
     //for grouping similar operations

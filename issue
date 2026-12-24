@@ -1,0 +1,184 @@
+# AuthBoundary: what changed and why
+
+## How to read this
+
+| Stage | What it is | Is it in your repo? |
+|---|---|---|
+| 1. First draft | Commit `4798fe5` (`pop-part-2`), the first version reviewed | Replaced |
+| 2. Your update | Commit `cae5067` (`pop-part-3`) | Yes |
+| 3. Corrected files | `PopulationService.java` and `ApiOperations.java` sent in chat | Not until you copy them in |
+
+Nothing here has been compiled or run. The findings come from reading your code and the swagger-parser source.
+
+---
+
+## Part A: First draft to your update
+
+### A1. The endpoints now do the work
+
+**Before**
+```java
+return ResponseEntity.accepted().build();
+```
+**After**
+```java
+ApiInventory inventory = populationService.getOpenApiByUrl(path.path());
+return ResponseEntity.ok(inventory);
+```
+**Why:** the service was never called.
+
+**Example:** you upload `shop.yaml`. Before, you got an empty `202`. Now you get the title, paths, parameters and so on.
+
+The two service methods also changed from `void` to returning `ApiInventory`, so there is something to send back.
+
+### A2. `$ref` parameters are now looked up
+
+**What is `$ref`?** A shortcut that says "the real definition is over there".
+
+```yaml
+parameters:
+  - $ref: '#/components/parameters/UserId'
+  - $ref: '#/components/parameters/Page'
+```
+
+**Why it broke:** the shortcut itself has no `name` and no `in`. Your code built a key from those two values, so both entries got the key `null|null`.
+
+**Example:** the second entry overwrote the first. You ended up with one empty parameter instead of `UserId` and `Page`.
+
+**Fix:** `resolveParameter()` follows the shortcut before building the key. This matters for an authorization checker, because a lost `UserId` is an ID you would never test.
+
+### A3. `$ref` request bodies and responses are now looked up
+
+```yaml
+responses:
+  '404':
+    $ref: '#/components/responses/UserNotFound'
+```
+**Why:** without following it, the description and content were empty.
+
+**Example:** status `404` showed nothing. Now it shows the description and schema of `UserNotFound`.
+
+### A4. Loops and missing references are caught
+
+**Why:** a reference can point back to itself.
+
+**Example:** `A` points to `B`, and `B` points to `A`. A plain `while` loop would never stop. The `visited` set notices the repeat and throws an error.
+
+A reference to something that doesn't exist, or to another file, also throws a clear error.
+
+### A5. Empty maps instead of `null`
+
+**Why:** code that reads the result can crash on `null`.
+
+**Example:** a spec has no `components`. Before, `inventory.getComponentSchema().size()` threw a `NullPointerException`. Now it returns `0`.
+
+### A6. Order is kept
+
+`HashMap` became `LinkedHashMap`, and `HashSet` became `LinkedHashSet` for required properties.
+
+**Why:** the hash versions don't promise any order.
+
+**Example:** properties written as `id, name, email` could come back as `email, id, name`. Now they stay as written.
+
+### A7. Small cleanups
+
+| Change | Why |
+|---|---|
+| Removed `{}` after `new ArrayList<>(...)` | It created an unneeded anonymous class |
+| Added `null` checks | A broken entry is less likely to crash the whole run |
+| Renamed `populateScheme` to `populateSchema` | It handles a schema, not a scheme |
+| Added a study notes file | It explains the service. Its "controller not connected" point is now out of date |
+
+---
+
+## Part B: Your update to the corrected files
+
+These are only in the two files sent in chat.
+
+### B1. `method` is now a `String`
+
+**Before**
+```java
+private HttpMethod method;
+```
+**After**
+```java
+private String method;
+```
+**Why:** Spring's `HttpMethod` has no getters, so the JSON converter has nothing to read.
+
+**Example (expected):** `"method": {}` becomes `"method": "GET"`.
+
+`toSpringHttpMethod()` was removed. Its `catch` never ran, because `HttpMethod.valueOf` accepts unknown names.
+
+### B2. Examples become plain values
+
+**Why:** swagger-parser stores objects and arrays using an older JSON library (Jackson 2). Spring Boot 4 writes responses with Jackson 3 by default, which doesn't recognise them.
+
+**Example spec**
+```yaml
+example:
+  name: Asha
+  age: 21
+```
+**Expected before:** internal details such as `"nodeType": "OBJECT"`.
+
+**After:** `{"name": "Asha", "age": 21}`
+
+The new `plain()` method does this for examples, default values and enum values.
+
+### B3. `type` and `nullable` work for OpenAPI 3.1
+
+**Why:** 3.0 and 3.1 store the type in different places. 3.0 uses `getType()`, and 3.1 uses `getTypes()`.
+
+**Example**
+```yaml
+openapi: 3.1.0
+# ...
+nickname:
+  type: [string, "null"]
+```
+**Before:** `type` and `nullable` were empty.
+
+**After:** `type: "string"`, `nullable: true`
+
+If a field allows several real types, only the first is kept.
+
+### B4. Exclusive limits are captured
+
+**Why:** they were not being copied.
+
+**Example (3.1)**
+```yaml
+price:
+  type: number
+  exclusiveMinimum: 0
+```
+This means the price must be more than 0, so 0 itself is not allowed. It now appears in `constraints`. In 3.0 the same setting is `true` or `false` next to `minimum`.
+
+---
+
+## Part C: Still not fixed
+
+| Problem | Example | What to do |
+|---|---|---|
+| `/url` is unsafe | A caller sends the path of a spec file on your server, or an internal address | Allow only `http` and `https`, block private addresses, check redirects |
+| `parserDiag` is empty | The spec has mistakes but you see no warnings | Copy `result.getMessages()` in the reader |
+| Bad specs likely give `500` | A `$ref` points to a missing item | Add an `@ExceptionHandler` that returns `400` |
+| External `$ref` is rejected | `$ref: './common.yaml#/...'` | Decide whether to support it, and restrict it if you do |
+| Some details are not stored | `additionalProperties`, OAuth2 flows, response headers | Add fields to the models when you need them |
+| Path and operation servers are ignored | One route uses a different server | Add a server list to `ApiOperations` |
+
+**Keep `/url` off any shared or public server until it is restricted.**
+
+---
+
+## How to check
+
+1. Copy in the two corrected files.
+2. Run `./mvnw clean test`.
+3. Start the app and upload a small spec with two `$ref` parameters and an object example:
+   ```bash
+   curl -F "file=@test.yaml" http://localhost:8080/api/v1/file
+   ```
+4. Check that both parameters appear, `method` is text and the example is readable.

@@ -1,5 +1,7 @@
 package io.auth.bola.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.auth.bola.models.*;
 import io.auth.bola.parser.OpenAPIDocumentReader;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -16,7 +18,6 @@ import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.media.MediaType;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,12 +34,10 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PopulationService {
 
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     private final OpenAPIDocumentReader parser;
 
-    /**
-     * Converts the parsed Swagger OpenAPI object into AuthBoundary's root model.
-     * This method does not fetch or parse the document; the Reader does that.
-     */
     public ApiInventory populateVar(OpenAPI openAPI) {
 
         if (openAPI == null) {
@@ -64,10 +63,6 @@ public class PopulationService {
         return populateVar(parser.getSwaggerParserResultViaFile(file));
     }
 
-    // -------------------------------------------------------------------------
-    // ApiInventory: basic API information and root-level servers
-    // -------------------------------------------------------------------------
-
     private void populateInventory(OpenAPI openAPI, ApiInventory inventory) {
 
         if (openAPI.getInfo() != null) {
@@ -88,10 +83,6 @@ public class PopulationService {
 
         inventory.setServerUrl(serverUrls);
     }
-
-    // -------------------------------------------------------------------------
-    // Operations: one ApiOperations model for every path + HTTP method
-    // -------------------------------------------------------------------------
 
     private void populateOperations(OpenAPI openAPI, ApiInventory inventory) {
 
@@ -122,7 +113,7 @@ public class PopulationService {
                 ApiOperations apiOperation = new ApiOperations();
 
                 apiOperation.setPath(path);
-                apiOperation.setMethod(toSpringHttpMethod(method));
+                apiOperation.setMethod(method.name());
                 apiOperation.setOperationId(operation.getOperationId());
                 apiOperation.setSummary(operation.getSummary());
                 apiOperation.setTags(operation.getTags());
@@ -142,7 +133,6 @@ public class PopulationService {
                         populateResponses(operation.getResponses(), openAPI)
                 );
 
-                // null means inherit root security; an empty list means explicitly no security.
                 apiOperation.setSecurityDeclared(operation.getSecurity() != null);
                 apiOperation.setSecurityRequirement(
                         populateSecurityRequirements(operation.getSecurity())
@@ -157,21 +147,6 @@ public class PopulationService {
         inventory.setOperations(operations);
     }
 
-    private HttpMethod toSpringHttpMethod(PathItem.HttpMethod method) {
-        try {
-            return HttpMethod.valueOf(method.name());
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException(
-                    "HTTP method is not supported by Spring HttpMethod: " + method,
-                    ex
-            );
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Parameters: resolve references before identifying/merging parameters
-    // -------------------------------------------------------------------------
-
     private List<Parameter> getMergedParameters(
             OpenAPI openAPI,
             List<Parameter> pathParameters,
@@ -180,7 +155,6 @@ public class PopulationService {
         Map<String, Parameter> merged = new LinkedHashMap<>();
 
         addResolvedParameters(merged, pathParameters, openAPI);
-        // Operation-level values are inserted second, replacing a matching path-level value.
         addResolvedParameters(merged, operationParameters, openAPI);
 
         return new ArrayList<>(merged.values());
@@ -249,7 +223,6 @@ public class PopulationService {
         apiParameter.setDesc(parameter.getDescription());
         apiParameter.setSchema(populateSchema(parameter.getName(), parameter.getSchema()));
 
-        // The current ApiParameter model does not hold parameter content, style, explode or $ref.
         return apiParameter;
     }
 
@@ -267,10 +240,6 @@ public class PopulationService {
         return parameters;
     }
 
-    // -------------------------------------------------------------------------
-    // SchemaModel: recursively copy every field currently defined in SchemaModel
-    // -------------------------------------------------------------------------
-
     private SchemaModel populateSchema(String name, Schema<?> swaggerSchema) {
 
         if (swaggerSchema == null) {
@@ -281,10 +250,9 @@ public class PopulationService {
 
         schemaModel.setName(name);
         schemaModel.setReference(swaggerSchema.get$ref());
-        schemaModel.setType(swaggerSchema.getType());
+        populateTypeAndNullable(swaggerSchema, schemaModel);
         schemaModel.setFormat(swaggerSchema.getFormat());
         schemaModel.setDescription(swaggerSchema.getDescription());
-        schemaModel.setNullable(swaggerSchema.getNullable());
         schemaModel.setReadOnly(swaggerSchema.getReadOnly());
         schemaModel.setWriteOnly(swaggerSchema.getWriteOnly());
 
@@ -295,11 +263,15 @@ public class PopulationService {
         }
 
         if (swaggerSchema.getEnum() != null) {
-            schemaModel.setEnumValues(new ArrayList<>(swaggerSchema.getEnum()));
+            List<Object> enumValues = new ArrayList<>();
+            for (Object value : swaggerSchema.getEnum()) {
+                enumValues.add(plain(value));
+            }
+            schemaModel.setEnumValues(enumValues);
         }
 
-        schemaModel.setExample(swaggerSchema.getExample());
-        schemaModel.setDefaultValue(swaggerSchema.getDefault());
+        schemaModel.setExample(plain(swaggerSchema.getExample()));
+        schemaModel.setDefaultValue(plain(swaggerSchema.getDefault()));
 
         if (swaggerSchema.getProperties() != null) {
             Map<String, SchemaModel> properties = new LinkedHashMap<>();
@@ -330,9 +302,33 @@ public class PopulationService {
             schemaModel.setAnyOf(populateSchemaList(swaggerSchema.getAnyOf()));
         }
 
-        // Schema $ref values are deliberately preserved, not recursively expanded.
-        // The current SchemaModel.reference field stores that relationship.
         return schemaModel;
+    }
+
+    private void populateTypeAndNullable(Schema<?> swaggerSchema, SchemaModel schemaModel) {
+
+        String type = swaggerSchema.getType();
+        Boolean nullable = swaggerSchema.getNullable();
+        Set<String> types = swaggerSchema.getTypes();
+
+        if (type == null && types != null) {
+            type = types.stream()
+                    .filter(value -> !"null".equals(value))
+                    .findFirst()
+                    .orElse(null);
+            if (types.contains("null")) {
+                nullable = true;
+            }
+        }
+
+        schemaModel.setType(type);
+        schemaModel.setNullable(nullable);
+    }
+
+    private Object plain(Object value) {
+        return value instanceof JsonNode node
+                ? MAPPER.convertValue(node, Object.class)
+                : value;
     }
 
     private List<SchemaModel> populateSchemaList(List<Schema> swaggerSchemas) {
@@ -358,6 +354,18 @@ public class PopulationService {
         }
         if (swaggerSchema.getMaximum() != null) {
             constraints.put("maximum", swaggerSchema.getMaximum());
+        }
+        if (swaggerSchema.getExclusiveMinimum() != null) {
+            constraints.put("exclusiveMinimum", swaggerSchema.getExclusiveMinimum());
+        }
+        if (swaggerSchema.getExclusiveMaximum() != null) {
+            constraints.put("exclusiveMaximum", swaggerSchema.getExclusiveMaximum());
+        }
+        if (swaggerSchema.getExclusiveMinimumValue() != null) {
+            constraints.put("exclusiveMinimum", swaggerSchema.getExclusiveMinimumValue());
+        }
+        if (swaggerSchema.getExclusiveMaximumValue() != null) {
+            constraints.put("exclusiveMaximum", swaggerSchema.getExclusiveMaximumValue());
         }
         if (swaggerSchema.getMultipleOf() != null) {
             constraints.put("multipleOf", swaggerSchema.getMultipleOf());
@@ -404,10 +412,6 @@ public class PopulationService {
 
         inventory.setComponentSchema(schemas);
     }
-
-    // -------------------------------------------------------------------------
-    // Request bodies, content and media types
-    // -------------------------------------------------------------------------
 
     private RequestBody resolveRequestBody(RequestBody body, OpenAPI openAPI) {
 
@@ -458,7 +462,6 @@ public class PopulationService {
         requestBodyModel.setReq(Boolean.TRUE.equals(swaggerBody.getRequired()));
         requestBodyModel.setContent(populateContent(swaggerBody.getContent()));
 
-        // Current RequestBodyModel does not store description or the original $ref.
         return requestBodyModel;
     }
 
@@ -490,7 +493,7 @@ public class PopulationService {
         Map<String, Object> examples = new LinkedHashMap<>();
 
         if (swaggerMediaType.getExample() != null) {
-            examples.put("default", swaggerMediaType.getExample());
+            examples.put("default", plain(swaggerMediaType.getExample()));
         }
 
         if (swaggerMediaType.getExamples() != null) {
@@ -500,7 +503,7 @@ public class PopulationService {
                 }
 
                 if (example.getValue() != null) {
-                    examples.put(name, example.getValue());
+                    examples.put(name, plain(example.getValue()));
                 } else if (example.getExternalValue() != null) {
                     examples.put(name, example.getExternalValue());
                 }
@@ -508,13 +511,8 @@ public class PopulationService {
         }
 
         mediaTypeModel.setExamples(examples);
-        // Current MediaTypeModel does not store encoding or complete Example metadata.
         return mediaTypeModel;
     }
-
-    // -------------------------------------------------------------------------
-    // Responses
-    // -------------------------------------------------------------------------
 
     private ApiResponse resolveResponse(ApiResponse response, OpenAPI openAPI) {
 
@@ -565,7 +563,6 @@ public class PopulationService {
         responseModel.setDesc(swaggerResponse.getDescription());
         responseModel.setContent(populateContent(swaggerResponse.getContent()));
 
-        // Current ApiResponseModel does not store headers, links or original $ref.
         return responseModel;
     }
 
@@ -584,10 +581,6 @@ public class PopulationService {
 
         return responses;
     }
-
-    // -------------------------------------------------------------------------
-    // Security schemes and requirements
-    // -------------------------------------------------------------------------
 
     private void populateSecuritySchemes(OpenAPI openAPI, ApiInventory inventory) {
 
@@ -625,7 +618,6 @@ public class PopulationService {
             securityModel.setParameterLoc(swaggerScheme.getIn().toString());
         }
 
-        // Current SecuritySchemeModel does not store OAuth flows or OpenID Connect URL.
         return securityModel;
     }
 
@@ -671,15 +663,6 @@ public class PopulationService {
         );
     }
 
-    // -------------------------------------------------------------------------
-    // Internal component-reference utilities
-    // -------------------------------------------------------------------------
-
-    /**
-     * Supports local references of the form #/components/{componentType}/{name}.
-     * The component name is one JSON Pointer token; ~1 and ~0 are decoded.
-     * External URLs and references outside components are intentionally rejected.
-     */
     private String extractComponentName(String reference, String componentType) {
 
         String prefix = "#/components/" + componentType + "/";
