@@ -1,50 +1,52 @@
 package io.auth.bola.parser;
 
 import io.swagger.parser.OpenAPIParser;
-import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class OpenAPIDocumentReader {
 
-    public OpenAPI readDocument(SwaggerParseResult result) {
+    private final SafeDocumentFetcher fetcher;
 
-        if (result == null || result.getOpenAPI() == null) {
-            throw new IllegalArgumentException(
-                    "Unable to parse OpenAPI document"
-            );
+    public ParsedDocument getSwaggerParserResultViaUri(String uri) {
+        return read(fetcher.fetch(uri));
+    }
+
+    public ParsedDocument getSwaggerParserResultViaFile(MultipartFile file) throws IOException {
+        return read(new String(file.getBytes(), StandardCharsets.UTF_8));
+    }
+
+    public ParsedDocument read(String content) {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("Document is empty");
         }
 
-        return result.getOpenAPI();
-    }
+        SwaggerParseResult result =
+                new OpenAPIParser().readContents(content, null, new ParseOptions());
 
-    public OpenAPI getSwaggerParserResultViaUri(String uri) {
-        return readDocument(new OpenAPIParser().readLocation(
-                uri ,
-                null ,
-                new ParseOptions()
-        ));
-    }
+        if (result == null) {
+            throw new IllegalArgumentException("Unable to parse OpenAPI document");
+        }
 
-    public OpenAPI getSwaggerParserResultViaFile (MultipartFile file) throws IOException {
+        List<String> diagnostics = result.getMessages() == null
+                ? new ArrayList<>()
+                : new ArrayList<>(result.getMessages());
 
-        String content = new String(
-                file.getBytes() ,
-                StandardCharsets.UTF_8
-        );
+        if (result.getOpenAPI() == null) {
+            throw new IllegalArgumentException(
+                    "Unable to parse OpenAPI document: " + String.join("; ", diagnostics));
+        }
 
-        return readDocument(
-                new OpenAPIParser().readContents(
-                        content ,
-                        null ,
-                        new ParseOptions()
-                )
-        );
+        return new ParsedDocument(result.getOpenAPI(), diagnostics);
     }
 }

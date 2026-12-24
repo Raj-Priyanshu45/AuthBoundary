@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.auth.bola.models.*;
 import io.auth.bola.parser.OpenAPIDocumentReader;
+import io.auth.bola.parser.ParsedDocument;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.media.Content;
@@ -56,11 +57,17 @@ public class PopulationService {
     }
 
     public ApiInventory getOpenApiByUrl(String uri) {
-        return populateVar(parser.getSwaggerParserResultViaUri(uri));
+        return populateFrom(parser.getSwaggerParserResultViaUri(uri));
     }
 
     public ApiInventory getOpenApiByFile(MultipartFile file) throws IOException {
-        return populateVar(parser.getSwaggerParserResultViaFile(file));
+        return populateFrom(parser.getSwaggerParserResultViaFile(file));
+    }
+
+    public ApiInventory populateFrom(ParsedDocument document) {
+        ApiInventory inventory = populateVar(document.openAPI());
+        inventory.setParserDiag(document.diagnostics());
+        return inventory;
     }
 
     private void populateInventory(OpenAPI openAPI, ApiInventory inventory) {
@@ -250,7 +257,7 @@ public class PopulationService {
 
         schemaModel.setName(name);
         schemaModel.setReference(swaggerSchema.get$ref());
-        populateTypeAndNullable(swaggerSchema, schemaModel);
+        populateTypes(swaggerSchema, schemaModel);
         schemaModel.setFormat(swaggerSchema.getFormat());
         schemaModel.setDescription(swaggerSchema.getDescription());
         schemaModel.setReadOnly(swaggerSchema.getReadOnly());
@@ -305,23 +312,22 @@ public class PopulationService {
         return schemaModel;
     }
 
-    private void populateTypeAndNullable(Schema<?> swaggerSchema, SchemaModel schemaModel) {
+    private void populateTypes(Schema<?> swaggerSchema, SchemaModel schemaModel) {
 
-        String type = swaggerSchema.getType();
+        Set<String> types = new LinkedHashSet<>();
         Boolean nullable = swaggerSchema.getNullable();
-        Set<String> types = swaggerSchema.getTypes();
 
-        if (type == null && types != null) {
-            type = types.stream()
-                    .filter(value -> !"null".equals(value))
-                    .findFirst()
-                    .orElse(null);
-            if (types.contains("null")) {
-                nullable = true;
-            }
+        if (swaggerSchema.getType() != null) {
+            types.add(swaggerSchema.getType());
+        }
+        if (swaggerSchema.getTypes() != null) {
+            types.addAll(swaggerSchema.getTypes());
+        }
+        if (types.remove("null")) {
+            nullable = true;
         }
 
-        schemaModel.setType(type);
+        schemaModel.setTypes(types);
         schemaModel.setNullable(nullable);
     }
 

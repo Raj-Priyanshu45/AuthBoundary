@@ -1,3 +1,14 @@
 spring:
   application:
     name: bola
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 5MB
+
+server:
+  address: 127.0.0.1
+
+bola:
+  fetch:
+    allow-private: false

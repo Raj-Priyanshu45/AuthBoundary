@@ -14,7 +14,7 @@ public class SchemaModel {
     //helps in defining the reusable object so we can use the ref not actual obj
     private String reference;
     //defines the type of what came
-    private String type;
+    private Set<String> types;
     //it defines extra details about the var as email and those things
     private String format;
     // defines what type of things is happening
@@ -70,4 +70,5 @@ public class SchemaModel {
     private List<SchemaModel> oneOf;
     //allow one or more schema to match as while making payment we need one either email or phone
     private List<SchemaModel> anyOf;
+
 }
