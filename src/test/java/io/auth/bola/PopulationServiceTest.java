@@ -12,6 +12,7 @@ import io.auth.bola.models.ApiOperations;
 import io.auth.bola.models.ApiParameter;
 import io.auth.bola.models.MediaTypeModel;
 import io.auth.bola.models.SchemaModel;
+import io.auth.bola.models.SecuritySchemeModel;
 import io.auth.bola.parser.OpenAPIDocumentReader;
 import io.auth.bola.parser.SafeDocumentFetcher;
 import io.auth.bola.service.PopulationService;
@@ -20,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PopulationServiceTest {
 
@@ -97,8 +97,8 @@ class PopulationServiceTest {
     }
 
     @Test
-    void rejectsMissingReference() {
-        assertThatThrownBy(() -> populate("""
+    void warnsOnMissingReference() {
+        ApiInventory inventory = populate("""
                 openapi: 3.0.3
                 info: {title: T, version: "1"}
                 paths:
@@ -107,12 +107,17 @@ class PopulationServiceTest {
                       parameters:
                         - $ref: '#/components/parameters/Nope'
                       responses: {"200": {description: ok}}
-                """)).isInstanceOf(IllegalArgumentException.class);
+                """);
+
+        assertThat(inventory.getOperations()).hasSize(1);
+        assertThat(inventory.getOperations().get(0).getParameters()).isEmpty();
+        assertThat(inventory.getParserDiag())
+                .anyMatch(message -> message.contains("parameters/Nope"));
     }
 
     @Test
-    void rejectsCircularReference() {
-        assertThatThrownBy(() -> populate("""
+    void warnsOnCircularReference() {
+        ApiInventory inventory = populate("""
                 openapi: 3.0.3
                 info: {title: T, version: "1"}
                 paths:
@@ -125,7 +130,12 @@ class PopulationServiceTest {
                   parameters:
                     A: {$ref: '#/components/parameters/B'}
                     B: {$ref: '#/components/parameters/A'}
-                """)).isInstanceOf(IllegalArgumentException.class);
+                """);
+
+        assertThat(inventory.getOperations()).hasSize(1);
+        assertThat(inventory.getOperations().get(0).getParameters()).isEmpty();
+        assertThat(inventory.getParserDiag())
+                .anyMatch(message -> message.contains("Circular parameter reference"));
     }
 
     @Test
@@ -239,5 +249,49 @@ class PopulationServiceTest {
                 """);
 
         assertThat(inventory.getOperations()).hasSize(1);
+    }
+
+    @Test
+    void resolvesReferencedExample() {
+        MediaTypeModel json = populate("""
+                openapi: 3.0.3
+                info: {title: T, version: "1"}
+                paths:
+                  /users:
+                    get:
+                      responses:
+                        "200":
+                          description: ok
+                          content:
+                            application/json:
+                              examples:
+                                admin: {$ref: '#/components/examples/Admin'}
+                components:
+                  examples:
+                    Admin: {value: {name: Asha}}
+                """).getOperations().get(0).getResponses().get("200")
+                .getContent().get("application/json");
+
+        assertThat(json.getExamples().get("admin")).isEqualTo(Map.of("name", "Asha"));
+    }
+
+    @Test
+    void mapsOAuthFlows() {
+        SecuritySchemeModel oauth = populate("""
+                openapi: 3.0.3
+                info: {title: T, version: "1"}
+                paths: {}
+                components:
+                  securitySchemes:
+                    oauth:
+                      type: oauth2
+                      flows:
+                        clientCredentials:
+                          tokenUrl: https://example.com/token
+                          scopes: {read: Read data}
+                """).getSecuritySchema().get("oauth");
+
+        assertThat(oauth.getFlows().get("clientCredentials").getScopes())
+                .containsEntry("read", "Read data");
     }
 }

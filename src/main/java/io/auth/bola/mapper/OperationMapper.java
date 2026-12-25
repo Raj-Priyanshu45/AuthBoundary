@@ -65,7 +65,8 @@ public class OperationMapper {
                 List<Parameter> mergedParameters = parameterMapper.getMergedParameters(
                         openAPI,
                         pathItem.getParameters(),
-                        operation.getParameters()
+                        operation.getParameters(),
+                        inventory.getParserDiag()
                 );
                 apiOperation.setParameters(
                         parameterMapper.populateParameters(mergedParameters)
@@ -74,14 +75,16 @@ public class OperationMapper {
                 apiOperation.setRequestBody(
                         requestResponseMapper.populateRequestBody(
                                 operation.getRequestBody(),
-                                openAPI
+                                openAPI,
+                                inventory.getParserDiag()
                         )
                 );
 
                 apiOperation.setResponses(
                         requestResponseMapper.populateResponses(
                                 operation.getResponses(),
-                                openAPI
+                                openAPI,
+                                inventory.getParserDiag()
                         )
                 );
 

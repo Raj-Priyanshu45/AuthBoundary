@@ -21,12 +21,13 @@ public class ParameterMapper {
     List<Parameter> getMergedParameters(
             OpenAPI openAPI,
             List<Parameter> pathParameters,
-            List<Parameter> operationParameters) {
+            List<Parameter> operationParameters,
+            List<String> diagnostics) {
 
         Map<String, Parameter> merged = new LinkedHashMap<>();
 
-        addResolvedParameters(merged, pathParameters, openAPI);
-        addResolvedParameters(merged, operationParameters, openAPI);
+        addResolvedParameters(merged, pathParameters, openAPI, diagnostics);
+        addResolvedParameters(merged, operationParameters, openAPI, diagnostics);
 
         return new ArrayList<>(merged.values());
     }
@@ -34,14 +35,20 @@ public class ParameterMapper {
     private void addResolvedParameters(
             Map<String, Parameter> target,
             List<Parameter> parameters,
-            OpenAPI openAPI) {
+            OpenAPI openAPI,
+            List<String> diagnostics) {
 
         if (parameters == null) {
             return;
         }
 
         for (Parameter parameter : parameters) {
-            Parameter resolved = referenceResolver.resolveParameter(parameter, openAPI);
+            Parameter resolved = referenceResolver.resolveParameter(
+                    parameter, openAPI, diagnostics
+            );
+            if (resolved == null) {
+                continue;
+            }
             String key = resolved.getName() + "|" + resolved.getIn();
             target.put(key, resolved);
         }

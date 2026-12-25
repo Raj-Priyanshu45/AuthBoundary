@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 @Component
@@ -24,7 +25,11 @@ public class ReferenceResolver {
             if (!visited.add(ref)) {
                 return null;
             }
-            pathItem = findPathItem(ref, openAPI);
+            try {
+                pathItem = findPathItem(ref, openAPI);
+            } catch (IllegalArgumentException ex) {
+                return null;
+            }
         }
         return pathItem;
     }
@@ -44,96 +49,157 @@ public class ReferenceResolver {
         return null;
     }
 
-    Parameter resolveParameter(Parameter parameter, OpenAPI openAPI) {
+    Parameter resolveParameter(
+            Parameter parameter,
+            OpenAPI openAPI,
+            List<String> diagnostics) {
+
         if (parameter == null) {
-            throw new IllegalArgumentException("Parameter entry cannot be null");
+            diagnostics.add("Parameter entry cannot be null");
+            return null;
         }
+
         Set<String> visited = new HashSet<>();
+
         while (parameter.get$ref() != null) {
             String reference = parameter.get$ref();
+
             if (!visited.add(reference)) {
-                throw new IllegalArgumentException(
-                        "Circular parameter reference: " + reference
-                );
+                diagnostics.add("Circular parameter reference: " + reference);
+                return null;
             }
-            String name = extractComponentName(reference, "parameters");
+
+            String name;
+            try {
+                name = extractComponentName(reference, "parameters");
+            } catch (IllegalArgumentException ex) {
+                diagnostics.add(ex.getMessage());
+                return null;
+            }
+
             if (openAPI.getComponents() == null
                     || openAPI.getComponents().getParameters() == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Document has no parameter components for reference: " + reference
                 );
+                return null;
             }
+
             parameter = openAPI.getComponents().getParameters().get(name);
             if (parameter == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Unable to resolve parameter reference: " + reference
                 );
+                return null;
             }
         }
+
         return parameter;
     }
 
-    RequestBody resolveRequestBody(RequestBody body, OpenAPI openAPI) {
+    RequestBody resolveRequestBody(
+            RequestBody body,
+            OpenAPI openAPI,
+            List<String> diagnostics) {
+
         if (body == null) {
             return null;
         }
+
         Set<String> visited = new HashSet<>();
+
         while (body.get$ref() != null) {
             String reference = body.get$ref();
+
             if (!visited.add(reference)) {
-                throw new IllegalArgumentException(
-                        "Circular request body reference: " + reference
-                );
+                diagnostics.add("Circular request body reference: " + reference);
+                return null;
             }
-            String name = extractComponentName(reference, "requestBodies");
+
+            String name;
+            try {
+                name = extractComponentName(reference, "requestBodies");
+            } catch (IllegalArgumentException ex) {
+                diagnostics.add(ex.getMessage());
+                return null;
+            }
+
             if (openAPI.getComponents() == null
                     || openAPI.getComponents().getRequestBodies() == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Document has no request body components for reference: " + reference
                 );
+                return null;
             }
+
             body = openAPI.getComponents().getRequestBodies().get(name);
             if (body == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Unable to resolve request body reference: " + reference
                 );
+                return null;
             }
         }
+
         return body;
     }
 
-    ApiResponse resolveResponse(ApiResponse response, OpenAPI openAPI) {
+    ApiResponse resolveResponse(
+            ApiResponse response,
+            OpenAPI openAPI,
+            List<String> diagnostics) {
+
         if (response == null) {
-            throw new IllegalArgumentException("Response entry cannot be null");
+            diagnostics.add("Response entry cannot be null");
+            return null;
         }
+
         Set<String> visited = new HashSet<>();
+
         while (response.get$ref() != null) {
             String reference = response.get$ref();
+
             if (!visited.add(reference)) {
-                throw new IllegalArgumentException(
-                        "Circular response reference: " + reference
-                );
+                diagnostics.add("Circular response reference: " + reference);
+                return null;
             }
-            String name = extractComponentName(reference, "responses");
+
+            String name;
+            try {
+                name = extractComponentName(reference, "responses");
+            } catch (IllegalArgumentException ex) {
+                diagnostics.add(ex.getMessage());
+                return null;
+            }
+
             if (openAPI.getComponents() == null
                     || openAPI.getComponents().getResponses() == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Document has no response components for reference: " + reference
                 );
+                return null;
             }
+
             response = openAPI.getComponents().getResponses().get(name);
             if (response == null) {
-                throw new IllegalArgumentException(
+                diagnostics.add(
                         "Unable to resolve response reference: " + reference
                 );
+                return null;
             }
         }
+
         return response;
     }
 
-    Example resolveExample(Example example, OpenAPI openAPI) {
+    Example resolveExample(
+            Example example,
+            OpenAPI openAPI,
+            List<String> diagnostics) {
+
         Set<String> visited = new HashSet<>();
         String prefix = "#/components/examples/";
+
         while (example.get$ref() != null
                 && example.get$ref().startsWith(prefix)
                 && visited.add(example.get$ref())) {
@@ -141,45 +207,64 @@ public class ReferenceResolver {
             if (components == null || components.getExamples() == null) {
                 break;
             }
-            Example target = components.getExamples()
-                    .get(extractComponentName(example.get$ref(), "examples"));
+            Example target;
+            try {
+                target = components.getExamples()
+                        .get(extractComponentName(example.get$ref(), "examples"));
+            } catch (IllegalArgumentException ex) {
+                diagnostics.add(ex.getMessage());
+                return example;
+            }
             if (target == null) {
                 break;
             }
             example = target;
         }
+
+        if (example.get$ref() != null) {
+            diagnostics.add("Example reference not resolved: " + example.get$ref());
+        }
+
         return example;
     }
 
     String extractComponentName(String reference, String componentType) {
+
         String prefix = "#/components/" + componentType + "/";
         if (reference == null || !reference.startsWith(prefix)) {
             throw new IllegalArgumentException(
                     "Only internal component references are supported here: " + reference
             );
         }
+
         String token = reference.substring(prefix.length());
         if (token.isEmpty() || token.contains("/")) {
             throw new IllegalArgumentException(
                     "Invalid component reference: " + reference
             );
         }
+
         return decodeJsonPointerToken(token, reference);
     }
 
     String decodeJsonPointerToken(String token, String originalReference) {
+
         StringBuilder decoded = new StringBuilder();
+
         for (int i = 0; i < token.length(); i++) {
             char current = token.charAt(i);
+
             if (current != '~') {
                 decoded.append(current);
                 continue;
             }
+
             if (i + 1 >= token.length()) {
                 throw new IllegalArgumentException(
                         "Invalid JSON Pointer escape in reference: " + originalReference
                 );
             }
+
             char escaped = token.charAt(++i);
             if (escaped == '0') {
                 decoded.append('~');
@@ -191,6 +276,7 @@ public class ReferenceResolver {
                 );
             }
         }
+
         return decoded.toString();
     }
 }

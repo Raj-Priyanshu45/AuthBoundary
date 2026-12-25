@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -18,7 +19,10 @@ public class ContentMapper {
     private final SchemaMapper schemaMapper;
     private final ReferenceResolver referenceResolver;
 
-    Map<String, MediaTypeModel> populateContent(Content content, OpenAPI openAPI) {
+    Map<String, MediaTypeModel> populateContent(
+            Content content,
+            OpenAPI openAPI,
+            List<String> diagnostics) {
 
         Map<String, MediaTypeModel> mappedContent = new LinkedHashMap<>();
         if (content == null) {
@@ -29,7 +33,7 @@ public class ContentMapper {
             if (mediaType != null) {
                 mappedContent.put(
                         mediaTypeName,
-                        populateMediaType(mediaTypeName, mediaType, openAPI)
+                        populateMediaType(mediaTypeName, mediaType, openAPI, diagnostics)
                 );
             }
         });
@@ -40,7 +44,8 @@ public class ContentMapper {
     private MediaTypeModel populateMediaType(
             String mediaTypeName,
             MediaType swaggerMediaType,
-            OpenAPI openAPI) {
+            OpenAPI openAPI,
+            List<String> diagnostics) {
 
         MediaTypeModel mediaTypeModel = new MediaTypeModel();
         mediaTypeModel.setMediaType(mediaTypeName);
@@ -58,7 +63,9 @@ public class ContentMapper {
                     return;
                 }
 
-                Example resolved = referenceResolver.resolveExample(example, openAPI);
+                Example resolved = referenceResolver.resolveExample(
+                        example, openAPI, diagnostics
+                );
                 if (resolved.getValue() != null) {
                     examples.put(name, schemaMapper.plain(resolved.getValue()));
                 } else if (resolved.getExternalValue() != null) {
