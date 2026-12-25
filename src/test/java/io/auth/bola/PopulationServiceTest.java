@@ -28,14 +28,20 @@ class PopulationServiceTest {
             new OpenAPIDocumentReader(new SafeDocumentFetcher(false));
     private final SchemaMapper schemaMapper = new SchemaMapper();
     private final SecurityMapper securityMapper = new SecurityMapper();
-    private final ContentMapper contentMapper = new ContentMapper(schemaMapper);
     private final ReferenceResolver referenceResolver = new ReferenceResolver();
+    private final ContentMapper contentMapper =
+            new ContentMapper(schemaMapper, referenceResolver);
     private final ParameterMapper parameterMapper =
             new ParameterMapper(referenceResolver, schemaMapper);
     private final RequestResponseMapper requestResponseMapper =
             new RequestResponseMapper(referenceResolver, contentMapper);
     private final OperationMapper operationMapper =
-            new OperationMapper(parameterMapper, requestResponseMapper, securityMapper);
+            new OperationMapper(
+                    parameterMapper,
+                    requestResponseMapper,
+                    securityMapper,
+                    referenceResolver
+            );
     private final PopulationService service = new PopulationService(
             reader, operationMapper, schemaMapper, securityMapper
     );
@@ -215,5 +221,23 @@ class PopulationServiceTest {
                 """);
 
         assertThat(inventory.getParserDiag()).isNotEmpty();
+    }
+
+    @Test
+    void readsReferencedPath() {
+        ApiInventory inventory = populate("""
+                openapi: 3.1.0
+                info: {title: T, version: "1"}
+                paths:
+                  /users:
+                    $ref: '#/components/pathItems/Users'
+                components:
+                  pathItems:
+                    Users:
+                      get:
+                        responses: {"200": {description: ok}}
+                """);
+
+        assertThat(inventory.getOperations()).hasSize(1);
     }
 }

@@ -20,6 +20,7 @@ public class OperationMapper {
     private final ParameterMapper parameterMapper;
     private final RequestResponseMapper requestResponseMapper;
     private final SecurityMapper securityMapper;
+    private final ReferenceResolver referenceResolver;
 
     public void populateOperations(OpenAPI openAPI, ApiInventory inventory) {
 
@@ -30,8 +31,14 @@ public class OperationMapper {
             return;
         }
 
-        openAPI.getPaths().forEach((path, pathItem) -> {
+        openAPI.getPaths().forEach((path, declared) -> {
+            if (declared == null) {
+                return;
+            }
+            PathItem pathItem = referenceResolver.resolvePathItem(declared, openAPI);
             if (pathItem == null) {
+                inventory.getParserDiag().add(
+                        "Endpoints not read for " + path + ": " + declared.get$ref());
                 return;
             }
 

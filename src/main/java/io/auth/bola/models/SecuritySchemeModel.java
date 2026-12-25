@@ -3,6 +3,8 @@ package io.auth.bola.models;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.Map;
+
 @Getter
 @Setter
 public class SecuritySchemeModel {
@@ -27,6 +29,9 @@ public class SecuritySchemeModel {
 //    query	URL - query parameter	?api_key=abc123
 //    cookie -	Cookie	api_key=abc123
     private String parameterLoc;
+    private String description;
+    private String openIdConnectUrl;
+    private Map<String, OAuthFlowModel> flows;
 
     //example of api key auth
 //    apiKeyAuth:

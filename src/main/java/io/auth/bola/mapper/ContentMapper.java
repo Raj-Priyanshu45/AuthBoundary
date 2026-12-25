@@ -1,6 +1,8 @@
 package io.auth.bola.mapper;
 
 import io.auth.bola.models.MediaTypeModel;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import lombok.RequiredArgsConstructor;
@@ -14,8 +16,9 @@ import java.util.Map;
 public class ContentMapper {
 
     private final SchemaMapper schemaMapper;
+    private final ReferenceResolver referenceResolver;
 
-    Map<String, MediaTypeModel> populateContent(Content content) {
+    Map<String, MediaTypeModel> populateContent(Content content, OpenAPI openAPI) {
 
         Map<String, MediaTypeModel> mappedContent = new LinkedHashMap<>();
         if (content == null) {
@@ -26,7 +29,7 @@ public class ContentMapper {
             if (mediaType != null) {
                 mappedContent.put(
                         mediaTypeName,
-                        populateMediaType(mediaTypeName, mediaType)
+                        populateMediaType(mediaTypeName, mediaType, openAPI)
                 );
             }
         });
@@ -34,7 +37,10 @@ public class ContentMapper {
         return mappedContent;
     }
 
-    private MediaTypeModel populateMediaType(String mediaTypeName, MediaType swaggerMediaType) {
+    private MediaTypeModel populateMediaType(
+            String mediaTypeName,
+            MediaType swaggerMediaType,
+            OpenAPI openAPI) {
 
         MediaTypeModel mediaTypeModel = new MediaTypeModel();
         mediaTypeModel.setMediaType(mediaTypeName);
@@ -52,10 +58,13 @@ public class ContentMapper {
                     return;
                 }
 
-                if (example.getValue() != null) {
-                    examples.put(name, schemaMapper.plain(example.getValue()));
-                } else if (example.getExternalValue() != null) {
-                    examples.put(name, example.getExternalValue());
+                Example resolved = referenceResolver.resolveExample(example, openAPI);
+                if (resolved.getValue() != null) {
+                    examples.put(name, schemaMapper.plain(resolved.getValue()));
+                } else if (resolved.getExternalValue() != null) {
+                    examples.put(name, resolved.getExternalValue());
+                } else if (resolved.get$ref() != null) {
+                    examples.put(name, resolved.get$ref());
                 }
             });
         }

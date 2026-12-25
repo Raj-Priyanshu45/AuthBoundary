@@ -1,9 +1,12 @@
 package io.auth.bola.mapper;
 
 import io.auth.bola.models.ApiInventory;
+import io.auth.bola.models.OAuthFlowModel;
 import io.auth.bola.models.SecurityRequirementModel;
 import io.auth.bola.models.SecuritySchemeModel;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.security.OAuthFlow;
+import io.swagger.v3.oas.models.security.OAuthFlows;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import lombok.RequiredArgsConstructor;
@@ -54,7 +57,34 @@ public class SecurityMapper {
             securityModel.setParameterLoc(swaggerScheme.getIn().toString());
         }
 
+        securityModel.setDescription(swaggerScheme.getDescription());
+        securityModel.setOpenIdConnectUrl(swaggerScheme.getOpenIdConnectUrl());
+
+        OAuthFlows flows = swaggerScheme.getFlows();
+        if (flows != null) {
+            Map<String, OAuthFlowModel> mapped = new LinkedHashMap<>();
+            addFlow(mapped, "implicit", flows.getImplicit());
+            addFlow(mapped, "password", flows.getPassword());
+            addFlow(mapped, "clientCredentials", flows.getClientCredentials());
+            addFlow(mapped, "authorizationCode", flows.getAuthorizationCode());
+            securityModel.setFlows(mapped);
+        }
+
         return securityModel;
+    }
+
+    private void addFlow(Map<String, OAuthFlowModel> target, String name, OAuthFlow flow) {
+        if (flow == null) {
+            return;
+        }
+        OAuthFlowModel model = new OAuthFlowModel();
+        model.setAuthorizationUrl(flow.getAuthorizationUrl());
+        model.setTokenUrl(flow.getTokenUrl());
+        model.setRefreshUrl(flow.getRefreshUrl());
+        if (flow.getScopes() != null) {
+            model.setScopes(new LinkedHashMap<>(flow.getScopes()));
+        }
+        target.put(name, model);
     }
 
     private SecurityRequirementModel populateSecurityRequirement(

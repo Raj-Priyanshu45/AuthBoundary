@@ -29,7 +29,9 @@ public class RequestResponseMapper {
 
         RequestBodyModel requestBodyModel = new RequestBodyModel();
         requestBodyModel.setReq(Boolean.TRUE.equals(swaggerBody.getRequired()));
-        requestBodyModel.setContent(contentMapper.populateContent(swaggerBody.getContent()));
+        requestBodyModel.setContent(
+                contentMapper.populateContent(swaggerBody.getContent(), openAPI)
+        );
 
         return requestBodyModel;
     }
@@ -44,7 +46,9 @@ public class RequestResponseMapper {
         ApiResponseModel responseModel = new ApiResponseModel();
         responseModel.setStatusCode(statusCode);
         responseModel.setDesc(swaggerResponse.getDescription());
-        responseModel.setContent(contentMapper.populateContent(swaggerResponse.getContent()));
+        responseModel.setContent(
+                contentMapper.populateContent(swaggerResponse.getContent(), openAPI)
+        );
 
         return responseModel;
     }

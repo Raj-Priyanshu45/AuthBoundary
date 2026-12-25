@@ -54,7 +54,7 @@ public class PopulationService {
 
     public ApiInventory populateFrom(ParsedDocument document) {
         ApiInventory inventory = populateVar(document.openAPI());
-        inventory.setParserDiag(document.diagnostics());
+        inventory.getParserDiag().addAll(document.diagnostics());
         return inventory;
     }
 

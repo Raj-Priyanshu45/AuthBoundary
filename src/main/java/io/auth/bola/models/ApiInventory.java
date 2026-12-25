@@ -3,6 +3,7 @@ package io.auth.bola.models;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -28,5 +29,5 @@ public class ApiInventory {
     //defines auth key is req by default as bearer token
     private List<SecurityRequirementModel> globalSecurity;
     //problem found during reading the file as invalid schema or broken one
-    private List<String> parserDiag;
+    private List<String> parserDiag = new ArrayList<>();
 }
