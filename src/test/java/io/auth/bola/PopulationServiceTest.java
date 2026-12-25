@@ -1,5 +1,12 @@
 package io.auth.bola;
 
+import io.auth.bola.mapper.ContentMapper;
+import io.auth.bola.mapper.OperationMapper;
+import io.auth.bola.mapper.ParameterMapper;
+import io.auth.bola.mapper.ReferenceResolver;
+import io.auth.bola.mapper.RequestResponseMapper;
+import io.auth.bola.mapper.SchemaMapper;
+import io.auth.bola.mapper.SecurityMapper;
 import io.auth.bola.models.ApiInventory;
 import io.auth.bola.models.ApiOperations;
 import io.auth.bola.models.ApiParameter;
@@ -19,7 +26,19 @@ class PopulationServiceTest {
 
     private final OpenAPIDocumentReader reader =
             new OpenAPIDocumentReader(new SafeDocumentFetcher(false));
-    private final PopulationService service = new PopulationService(reader);
+    private final SchemaMapper schemaMapper = new SchemaMapper();
+    private final SecurityMapper securityMapper = new SecurityMapper();
+    private final ContentMapper contentMapper = new ContentMapper(schemaMapper);
+    private final ReferenceResolver referenceResolver = new ReferenceResolver();
+    private final ParameterMapper parameterMapper =
+            new ParameterMapper(referenceResolver, schemaMapper);
+    private final RequestResponseMapper requestResponseMapper =
+            new RequestResponseMapper(referenceResolver, contentMapper);
+    private final OperationMapper operationMapper =
+            new OperationMapper(parameterMapper, requestResponseMapper, securityMapper);
+    private final PopulationService service = new PopulationService(
+            reader, operationMapper, schemaMapper, securityMapper
+    );
 
     private ApiInventory populate(String yaml) {
         return service.populateFrom(reader.read(yaml));
